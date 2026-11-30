@@ -65,3 +65,29 @@ test("a later successful write is still possible after a transient failure", () 
   assert.equal(writeSavedProgress(progress, () => storage), true);
   assert.deepEqual(JSON.parse(stored.value), progress);
 });
+
+test("corrupt numeric fields cannot restore invalid balances or counters", () => {
+  for (const saved of [
+    '{"balance":1e309,"totalWin":-1,"spins":1.5,"wins":9007199254740992}',
+    '{"balance":-1,"totalWin":1.5,"spins":-5,"wins":-3}',
+  ]) {
+    assert.deepEqual(readSavedProgress(() => storageWith(saved)), {});
+  }
+});
+
+test("wins cannot exceed a restored spin count or exist without one", () => {
+  for (const saved of [
+    { balance: 500, spins: 2, wins: 3 },
+    { balance: 500, spins: -1, wins: 1 },
+    { balance: 500, wins: 1 },
+  ]) {
+    const result = readSavedProgress(() => storageWith(JSON.stringify(saved)));
+    assert.equal(result.balance, 500);
+    assert.equal(result.wins, undefined);
+  }
+});
+
+test("zero balances and counters remain valid saves", () => {
+  const zero = { balance: 0, totalWin: 0, spins: 0, wins: 0 };
+  assert.deepEqual(readSavedProgress(() => storageWith(JSON.stringify(zero))), zero);
+});

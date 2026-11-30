@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
 // Exercise the real App wiring without a browser, DOM, network or real storage.
-function createAppHarness(failure) {
+function createAppHarness(failure, audioFailure) {
   const states = [], timers = [];
   let cursor = 0, effects = [], storageCalls = 0;
   const hooks = {
@@ -42,6 +42,28 @@ function createAppHarness(failure) {
     if (failure === "getter") throw new DOMException("Synthetic blocked storage", "SecurityError");
     return storage;
   } });
+  let audioCalls = 0, closeCalls = 0;
+  if (audioFailure) window.AudioContext = class {
+    constructor() {
+      audioCalls++;
+      if (audioFailure === "constructor") throw new Error("Synthetic audio denied");
+    }
+    currentTime = 0;
+    destination = {};
+    createOscillator() {
+      if (audioFailure === "setup") throw new Error("Synthetic audio setup failure");
+      return { frequency: { value: 0 }, connect: gain => gain, start() {}, stop() {} };
+    }
+    createGain() {
+      return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} };
+    }
+    close() {
+      closeCalls++;
+      if (audioFailure === "closeThrow") throw new Error("Synthetic close failure");
+      if (audioFailure === "closeReject") return Promise.reject(new Error("Synthetic close rejection"));
+      return Promise.resolve();
+    }
+  };
   const jsx = (type, props) => ({ type, props });
   const modules = {};
   function load(file) {
@@ -50,7 +72,7 @@ function createAppHarness(failure) {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
     }).outputText;
     const module = { exports: {} };
-    runInNewContext(code, { window, module, exports: module.exports, require(name) {
+    runInNewContext(code, { Math: Object.assign(Object.create(Math), { random: () => 0 }), window, module, exports: module.exports, require(name) {
       if (name === "react") return hooks;
       if (name === "react/jsx-runtime") return { jsx, jsxs: jsx };
       if (Object.hasOwn(modules, name)) return modules[name];
@@ -66,6 +88,9 @@ function createAppHarness(failure) {
     hydrate() { effects[0](); },
     persist() { effects[1](); },
     finishSpin() { assert.equal(timers.length, 1); timers.shift()(); },
+    flushAudio() { while (timers.length) timers.shift()(); },
+    get audioCalls() { return audioCalls; },
+    get closeCalls() { return closeCalls; },
     get storageCalls() { return storageCalls; },
     get balance() { return states[1]; },
     get spins() { return states[7]; },
@@ -107,5 +132,29 @@ for (const failure of ["getter", "read", "write", "quota"]) {
     assert.equal(app.spins, 1);
     assert.ok(Number.isFinite(app.balance));
     assert.equal(findSpinButton(finished).props.disabled, false);
+  });
+}
+
+
+for (const audioFailure of ["constructor", "setup", "closeThrow", "closeReject", "none"]) {
+  test(`audio boundary ${audioFailure} keeps a winning spin playable`, async () => {
+    const app = createAppHarness(undefined, audioFailure);
+    app.render();
+    app.hydrate();
+    const ready = app.render();
+    findSpinButton(ready).props.onClick();
+    assert.doesNotThrow(() => app.finishSpin());
+    assert.equal(app.audioCalls, 1, "the winning spin must exercise audio");
+    assert.equal(app.spins, 1);
+    assert.equal(app.balance, 22_900, "the synthetic 30x payout must be retained");
+    assert.equal(findSpinButton(app.render()).props.disabled, false);
+    assert.doesNotThrow(() => app.flushAudio());
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(app.closeCalls, audioFailure === "constructor" ? 0 : 1);
+    findSpinButton(app.render()).props.onClick();
+    assert.doesNotThrow(() => app.finishSpin());
+    assert.equal(app.spins, 2);
+    app.flushAudio();
+    await new Promise(resolve => setImmediate(resolve));
   });
 }

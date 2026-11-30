@@ -24,7 +24,13 @@ export function readSavedProgress(
     const record = parsed as Record<string, unknown>;
     const progress: Partial<SavedProgress> = {};
     for (const key of ["balance", "totalWin", "spins", "wins"] as const) {
-      if (typeof record[key] === "number") progress[key] = record[key];
+      const value = record[key];
+      if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) {
+        progress[key] = value;
+      }
+    }
+    if (progress.wins !== undefined && (progress.spins === undefined || progress.wins > progress.spins)) {
+      delete progress.wins;
     }
     return progress;
   } catch {

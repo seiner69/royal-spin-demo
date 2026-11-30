@@ -10,27 +10,42 @@ function formatNumber(value: number) {
 
 function playWinSound(tier: Outcome["tier"]) {
   if (tier === "miss" || typeof window === "undefined") return;
-  const AudioCtor =
-    window.AudioContext ||
-    (window as typeof window & { webkitAudioContext?: typeof AudioContext })
-      .webkitAudioContext;
-  if (!AudioCtor) return;
+  let context: AudioContext | undefined;
+  const close = () => {
+    try {
+      void context?.close().catch(() => {});
+    } catch {
+      // Audio cleanup is optional, including synchronous browser failures.
+    }
+  };
 
-  const context = new AudioCtor();
-  const notes = tier === "mega" ? [523, 659, 784, 1047] : tier === "big" ? [440, 554, 659] : [523, 659];
-  notes.forEach((frequency, index) => {
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    oscillator.type = "triangle";
-    oscillator.frequency.value = frequency;
-    gain.gain.setValueAtTime(0.0001, context.currentTime + index * 0.08);
-    gain.gain.exponentialRampToValueAtTime(0.14, context.currentTime + index * 0.08 + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + index * 0.08 + 0.22);
-    oscillator.connect(gain).connect(context.destination);
-    oscillator.start(context.currentTime + index * 0.08);
-    oscillator.stop(context.currentTime + index * 0.08 + 0.24);
-  });
-  window.setTimeout(() => void context.close(), 900);
+  try {
+    const AudioCtor =
+      window.AudioContext ||
+      (window as typeof window & { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtor) return;
+
+    const audio = new AudioCtor();
+    context = audio;
+    const notes = tier === "mega" ? [523, 659, 784, 1047] : tier === "big" ? [440, 554, 659] : [523, 659];
+    notes.forEach((frequency, index) => {
+      const oscillator = audio.createOscillator();
+      const gain = audio.createGain();
+      oscillator.type = "triangle";
+      oscillator.frequency.value = frequency;
+      gain.gain.setValueAtTime(0.0001, audio.currentTime + index * 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.14, audio.currentTime + index * 0.08 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + index * 0.08 + 0.22);
+      oscillator.connect(gain).connect(audio.destination);
+      oscillator.start(audio.currentTime + index * 0.08);
+      oscillator.stop(audio.currentTime + index * 0.08 + 0.24);
+    });
+    window.setTimeout(close, 900);
+  } catch {
+    // Sound must never prevent the result, controls or auto-spin from settling.
+    close();
+  }
 }
 
 export default function Home() {
