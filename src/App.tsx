@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import { BETS, STARTING_BALANCE, SYMBOLS, makeOutcome, randomGrid } from "./game-model";
 import type { Outcome, SymbolKey } from "./game-model";
-import { readSavedProgress, writeSavedProgress } from "./persistence";
+import { readProgressForSession, writeSavedProgress } from "./persistence";
 
 function formatNumber(value: number) {
   return new Intl.NumberFormat("zh-CN").format(value);
@@ -63,27 +63,27 @@ export default function Home() {
   const [spins, setSpins] = useState(0);
   const [wins, setWins] = useState(0);
   const [streak, setStreak] = useState(0);
-  const [hydrated, setHydrated] = useState(false);
+  const [canSave, setCanSave] = useState(false);
 
   const bet = BETS[betIndex];
   const hitRate = spins ? Math.round((wins / spins) * 100) : 82;
   const jackpot = useMemo(() => 8_888_888 + spins * 137, [spins]);
 
   useEffect(() => {
-    const saved = readSavedProgress();
+    const { progress: saved, canSave: storageReadable } = readProgressForSession();
     if (saved) {
       if (saved.balance !== undefined) setBalance(saved.balance);
       if (saved.totalWin !== undefined) setTotalWin(saved.totalWin);
       if (saved.spins !== undefined) setSpins(saved.spins);
       if (saved.wins !== undefined) setWins(saved.wins);
     }
-    setHydrated(true);
+    setCanSave(storageReadable);
   }, []);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!canSave) return;
     writeSavedProgress({ balance, totalWin, spins, wins });
-  }, [balance, hydrated, spins, totalWin, wins]);
+  }, [balance, canSave, spins, totalWin, wins]);
 
   const spin = useCallback(
     (fromAuto = false) => {

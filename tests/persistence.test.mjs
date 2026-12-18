@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readSavedProgress, writeSavedProgress } from "../.test-build/persistence.js";
+import { readProgressForSession, readSavedProgress, writeSavedProgress } from "../.test-build/persistence.js";
 
 const progress = Object.freeze({ balance: 1250, totalWin: 300, spins: 5, wins: 2 });
 const storageWith = (saved) => ({ getItem: () => saved, setItem: () => {} });
@@ -26,6 +26,16 @@ test("restoration only accepts the existing numeric progress fields", () => {
 test("a read error is treated as an unavailable save", () => {
   const storage = { getItem() { throw new DOMException("Synthetic denied read", "SecurityError"); }, setItem() {} };
   assert.equal(readSavedProgress(() => storage), null);
+  assert.deepEqual(readProgressForSession(() => storage), { canSave: false, progress: null });
+});
+
+test("a missing or malformed value is distinguishable from a storage access error", () => {
+  for (const saved of [null, "{broken", "[]"]) {
+    assert.deepEqual(readProgressForSession(() => storageWith(saved)), { canSave: true, progress: null });
+  }
+  assert.deepEqual(readProgressForSession(() => storageWith(JSON.stringify(progress))), {
+    canSave: true, progress,
+  });
 });
 
 test("a throwing storage property getter is contained during reads and writes", () => {
@@ -35,6 +45,7 @@ test("a throwing storage property getter is contained during reads and writes", 
   });
   const provider = () => host.localStorage;
   assert.equal(readSavedProgress(provider), null);
+  assert.deepEqual(readProgressForSession(provider), { canSave: false, progress: null });
   assert.equal(writeSavedProgress(progress, provider), false);
 });
 

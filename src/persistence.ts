@@ -11,13 +11,9 @@ type StorageProvider = () => ProgressStorage;
 const SAVE_KEY = "royal-spin-save";
 const getBrowserStorage: StorageProvider = () => window.localStorage;
 
-// Persistence is optional: even obtaining localStorage can throw in a browser.
-export function readSavedProgress(
-  getStorage: StorageProvider = getBrowserStorage,
-): Partial<SavedProgress> | null {
+function parseProgress(saved: string | null): Partial<SavedProgress> | null {
+  if (!saved) return null;
   try {
-    const saved = getStorage().getItem(SAVE_KEY);
-    if (!saved) return null;
     const parsed: unknown = JSON.parse(saved);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
 
@@ -36,6 +32,23 @@ export function readSavedProgress(
   } catch {
     return null;
   }
+}
+
+// A missing key permits a first save. A failed read may hide an existing save.
+export function readProgressForSession(getStorage: StorageProvider = getBrowserStorage) {
+  let saved: string | null;
+  try {
+    saved = getStorage().getItem(SAVE_KEY);
+  } catch {
+    return { canSave: false, progress: null };
+  }
+  return { canSave: true, progress: parseProgress(saved) };
+}
+
+export function readSavedProgress(
+  getStorage: StorageProvider = getBrowserStorage,
+): Partial<SavedProgress> | null {
+  return readProgressForSession(getStorage).progress;
 }
 
 export function writeSavedProgress(
